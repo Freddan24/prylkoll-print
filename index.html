@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prylkoll · Skriv ut</title>
+<meta name="theme-color" content="#24262a">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f6f4,#111214);--card:light-dark(#fff,#1b1c1f);--ink:light-dark(#1d1f23,#f1efe9);--mute:light-dark(#6b6d72,#a4a39d);--line:light-dark(#e4e3de,#2c2d31);--gold:#d4b061;--org:light-dark(#b38b2e,#d4b061);--red:light-dark(#c8231b,#ff7a6b);--ok:light-dark(#1f7a3a,#5fd18a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif}
+header{background:light-dark(#fff,#24262a);border-bottom:1px solid var(--line)}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px}
+header .wrap{min-height:60px;display:flex;align-items:center;gap:10px;font-weight:800;font-size:22px}
+header small{margin-left:auto;font-size:13px;font-weight:600;color:var(--mute)}
+h1{font-size:clamp(30px,8vw,44px);line-height:1.05;margin:20px 0 6px}
+h1 em{font-style:normal;color:var(--org)}
+p{margin:0 0 14px;color:var(--mute)}
+button,a.btn{font:inherit;font-weight:800;border:0;border-radius:16px;min-height:64px;width:100%;font-size:20px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none}
+.go{background:var(--gold);color:#16171a}
+.go:disabled{opacity:.5}
+.sec{background:var(--card);color:var(--ink);border:1px solid var(--line);font-size:16px;min-height:48px;margin-top:10px}
+button:focus-visible,a:focus-visible{outline:3px solid #4a6cff;outline-offset:2px}
+.labs{display:flex;flex-direction:column;gap:10px;margin:16px 0}
+.lab{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;display:flex;gap:12px;align-items:center}
+.lab canvas{background:#fff;border-radius:4px;width:62%;height:auto;image-rendering:pixelated;border:1px solid #ddd}
+.lab span{font-weight:700;font-size:14px}
+.lab.done span{color:var(--ok)}
+.lab.err span{color:var(--red)}
+#st{min-height:28px;font-weight:700;margin:12px 0;text-align:center}
+.bar{height:8px;background:var(--line);border-radius:9px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;width:0;background:var(--gold);transition:width .15s}
+.warn{background:light-dark(#fff3f1,#2a1615);border:1px solid var(--red);border-radius:14px;padding:12px 14px;color:var(--ink);margin:14px 0}
+details{margin:18px 0 40px;color:var(--mute)}
+details label{display:block;font-weight:600;margin:10px 0 4px}
+select,input[type=range]{width:100%;font:inherit;font-size:16px;min-height:44px}
+select{border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap">Prylkoll <small id="dev">Ingen skrivare ansluten</small></div></header>
+<main class="wrap">
+  <h1 id="title">Skriv ut på <em>D30</em></h1>
+  <p id="sub">Starta skrivaren och tryck på knappen.</p>
+  <div id="warn"></div>
+  <button class="go" id="go" disabled>Skriv ut</button>
+  <div id="st"></div><div class="bar" id="barw" hidden><i id="bar"></i></div>
+  <div class="labs" id="labs"></div>
+  <a class="btn sec" id="back" href="#" hidden>← Tillbaka till Prylkoll</a>
+  <details>
+    <summary>Inställningar för utskrift</summary>
+    <label for="dens">Svärta: <b id="dv"></b></label>
+    <input type="range" id="dens" min="1" max="8" step="1">
+    <label for="size">Etikettstorlek</label>
+    <select id="size"></select>
+  </details>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+{
+/* D30 protocol as documented by the open-source projects phomemo-tools (vivier),
+   phomemo_d30 (polskafan) and phomymo (transcriptionstream). */
+const SIZES=[{id:"d30-12x40",n:"12 × 40 mm",w:40,h:12},{id:"d30-14x40",n:"14 × 40 mm",w:40,h:14},{id:"d30-15x50",n:"15 × 50 mm",w:50,h:15},{id:"d30-12x30",n:"12 × 30 mm",w:30,h:12}];
+const DOTS=8; // 203 dpi ≈ 8 dots per mm
+const $=s=>document.querySelector(s);
+const ls={get(k,d){try{return localStorage.getItem(k)??d}catch{return d}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+let job={labels:[],size:SIZES[0],back:""};
+let dev=null,ch=null,busy=false;
+
+function decode(h){try{const b=atob(h.replace(/-/g,"+").replace(/_/g,"/"));const u=Uint8Array.from(b,c=>c.charCodeAt(0));return JSON.parse(new TextDecoder().decode(u))}catch{return null}}
+function readJob(){
+  const d=decode(location.hash.slice(1));
+  if(!d||!Array.isArray(d.L)){job.labels=[];return}
+  job.labels=d.L.slice(0,60).map(x=>({n:String(x.n||""),t:String(x.t||""),l:String(x.l||""),q:/^https:\/\//.test(x.q)?String(x.q):""}));
+  job.size=SIZES.find(s=>s.id===d.s)||SIZES.find(s=>s.id===ls.get("size",""))||SIZES[0];
+  job.back=/^https:\/\//.test(d.b)?d.b:"";
+}
+
+/* ---------- label drawing at printer resolution ---------- */
+function fit(x,t,w){while(t.length>1&&x.measureText(t).width>w)t=t.slice(0,-1);return t}
+function wrap2(x,t,w,lines){const ws=t.split(/\s+/),out=[];let c="";for(const p of ws){const s=c?c+" "+p:p;if(x.measureText(s).width<=w)c=s;else{if(c)out.push(c);c=p}}if(c)out.push(c);if(out.length>lines){out.length=lines;let l=out[lines-1];while(l.length>1&&x.measureText(l+"…").width>w)l=l.slice(0,-1);out[lines-1]=l+"…"}return out.map(l=>fit(x,l,w))}
+function draw(lab,size){
+  const W=size.w*DOTS,H=size.h*DOTS,c=document.createElement("canvas");c.width=W;c.height=H;const x=c.getContext("2d");
+  x.fillStyle="#fff";x.fillRect(0,0,W,H);x.fillStyle="#000";
+  const m=4;let tx=m;
+  if(lab.q){const q=qrcode(0,"L");q.addData(lab.q);q.make();const n=q.getModuleCount(),mod=Math.max(1,Math.floor((H-2*m)/n)),qs=mod*n,qy=Math.round((H-qs)/2);
+    for(let r=0;r<n;r++)for(let cc=0;cc<n;cc++)if(q.isDark(r,cc))x.fillRect(m+cc*mod,qy+r*mod,mod,mod);tx=m+qs+8}
+  const tw=W-tx-m;x.textBaseline="alphabetic";
+  let fs=Math.round(H*.40);const F=(w,s)=>x.font=`${w} ${s}px Archivo,sans-serif`;F(800,fs);while(x.measureText(lab.n).width>tw&&fs>8){fs--;F(800,fs)}
+  let y=m+fs*.8;x.fillText(lab.n,tx,y);
+  const lf=Math.max(9,Math.round(H*(lab.l?.21:.24)));F(600,lf);
+  for(const l of wrap2(x,lab.t,tw,lab.l?1:2)){y+=lf*1.05;x.fillText(l,tx,y)}
+  if(lab.l){let t=lab.l,pf=lf;F(800,pf);while(x.measureText(t).width+pf*.6>tw&&pf>13){pf--;F(800,pf)}t=x.measureText(t).width+pf*.6>tw?fit(x,t,tw-pf*.6-x.measureText("…").width)+"…":t;const lw=x.measureText(t).width+pf*.6,ly=H-m-pf*1.15;x.fillRect(tx,ly,lw,pf*1.15);x.fillStyle="#fff";x.fillText(t,tx+pf*.3,ly+pf*.9);x.fillStyle="#000"}
+  // threshold to pure black/white
+  const d=x.getImageData(0,0,W,H),p=d.data;for(let i=0;i<p.length;i+=4){const v=(p[i]+p[i+1]+p[i+2])/3<140?0:255;p[i]=p[i+1]=p[i+2]=v;p[i+3]=255}x.putImageData(d,0,0);
+  return c;
+}
+/* canvas -> 1-bit raster, rotated 90° clockwise for the D30 head */
+function raster(c){
+  const W=c.width,H=c.height,px=c.getContext("2d").getImageData(0,0,W,H).data;
+  const wb=Math.ceil(H/8),rows=W,out=new Uint8Array(wb*rows);
+  for(let sy=0;sy<H;sy++)for(let sx=0;sx<W;sx++){if(px[(sy*W+sx)*4]>=128)continue;const dx=H-1-sy,dy=sx;out[dy*wb+(dx>>3)]|=0x80>>(dx&7)}
+  return{data:out,wb,rows};
+}
+
+/* ---------- Bluetooth ---------- */
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let withResp=false;
+async function send(u8){if(!withResp&&ch.properties.writeWithoutResponse){try{await ch.writeValueWithoutResponse(u8);return}catch{withResp=true}}await ch.writeValue(u8)}
+async function connect(){
+  if(dev&&dev.gatt.connected&&ch)return;
+  if(!dev){
+    dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:"D30"},{namePrefix:"D3"},{namePrefix:"Phomemo"},{namePrefix:"D"}],optionalServices:[0xff00]});
+    dev.addEventListener("gattserverdisconnected",()=>{ch=null;$("#dev").textContent="Frånkopplad"});
+  }
+  st("Ansluter till "+(dev.name||"skrivaren")+"…");
+  let last;for(let i=0;i<3;i++){try{const g=await dev.gatt.connect();const sv=await g.getPrimaryService(0xff00);ch=await sv.getCharacteristic(0xff02);$("#dev").textContent="Ansluten: "+(dev.name||"D30");return}catch(e){last=e;await sleep(600)}}
+  throw last;
+}
+async function printOne(c,density){
+  const {data,wb,rows}=raster(c);
+  const heat=[40,60,80,100,120,140,160,200][density-1];
+  await send(new Uint8Array([0x1b,0x37,7,heat,2]));await sleep(30);
+  await send(new Uint8Array([0x1f,0x11,0x0a]));await sleep(30);
+  await send(new Uint8Array([0x1b,0x40,0x1d,0x76,0x30,0x00,wb&255,wb>>8,rows&255,rows>>8]));
+  for(let i=0;i<data.length;i+=128){await send(data.slice(i,i+128));await sleep(20);bar((i+128)/data.length)}
+  await sleep(100);await send(new Uint8Array([0x1b,0x64,0x00]));
+}
+
+/* ---------- UI ---------- */
+function st(t,cls){const e=$("#st");e.textContent=t;e.style.color=cls==="err"?"var(--red)":cls==="ok"?"var(--ok)":""}
+let curBase=0,curN=1;function bar(f){$("#bar").style.width=Math.min(100,((curBase+Math.min(1,f))/curN)*100)+"%"}
+const canvases=[];
+function render(){
+  readJob();
+  $("#size").innerHTML=SIZES.map(s=>`<option value="${s.id}">${s.n}</option>`).join("");$("#size").value=job.size.id;
+  $("#dens").value=ls.get("dens","6");$("#dv").textContent=$("#dens").value;
+  const L=$("#labs");L.innerHTML="";canvases.length=0;
+  if(!job.labels.length){$("#title").innerHTML='Skriv ut på <em>D30</em>';$("#sub").textContent="Öppna den här sidan från knappen Skriv ut i Prylkoll.";$("#go").disabled=true;return}
+  $("#title").innerHTML=job.labels.length===1?`Skriv ut <em>${job.labels[0].n.replace(/[&<>"']/g,"")}</em>`:`Skriv ut <em>${job.labels.length}</em> etiketter`;
+  $("#sub").textContent="Starta skrivaren (grön lampa) och tryck på knappen.";
+  for(const lab of job.labels){const c=draw(lab,job.size);canvases.push(c);const row=document.createElement("div");row.className="lab";const s=document.createElement("span");s.textContent="Redo";row.append(c,s);L.append(row)}
+  $("#go").disabled=!("bluetooth" in navigator);
+  $("#go").textContent=job.labels.length===1?"Skriv ut":"Skriv ut alla "+job.labels.length;
+  if(job.back){$("#back").href=job.back;$("#back").hidden=false}
+}
+$("#dens").oninput=()=>{ls.set("dens",$("#dens").value);$("#dv").textContent=$("#dens").value};
+$("#size").onchange=()=>{ls.set("size",$("#size").value);const d=decode(location.hash.slice(1))||{};job.size=SIZES.find(s=>s.id===$("#size").value);const L=$("#labs");L.innerHTML="";canvases.length=0;for(const lab of job.labels){const c=draw(lab,job.size);canvases.push(c);const row=document.createElement("div");row.className="lab";const s=document.createElement("span");s.textContent="Redo";row.append(c,s);L.append(row)}};
+$("#go").onclick=async()=>{
+  if(busy)return;busy=true;$("#go").disabled=true;
+  const rows=[...document.querySelectorAll(".lab")];
+  try{
+    await connect();
+    curN=canvases.length;$("#barw").hidden=false;
+    for(let i=0;i<canvases.length;i++){
+      curBase=i;st(`Skriver ut ${i+1} av ${canvases.length}…`);rows[i].querySelector("span").textContent="Skriver…";
+      await printOne(canvases[i],+$("#dens").value);
+      rows[i].classList.add("done");rows[i].querySelector("span").textContent="✓ Klar";
+      if(i<canvases.length-1)await sleep(1500);
+    }
+    bar(1);st(canvases.length===1?"Klart! Sätt etiketten på lådan.":"Klart! Alla etiketter är utskrivna.","ok");
+  }catch(e){
+    const m=String(e&&e.message||e);
+    st(/cancel|chosen|User/i.test(m)?"Ingen skrivare vald. Tryck igen och välj D30 i listan.":"Kunde inte skriva ut: "+m+". Kolla att skrivaren är på och nära, och försök igen.","err");
+    dev&&!dev.gatt.connected&&(ch=null);
+  }finally{busy=false;$("#go").disabled=false}
+};
+if(!("bluetooth" in navigator)){
+  $("#warn").innerHTML=`<div class="warn"><b>Bluetooth fungerar inte i den här webbläsaren.</b><br>Öppna sidan i <b>Chrome</b> på Android. Tryck på ⋮ och välj <b>Öppna i Chrome</b>, eller kopiera adressen till Chrome. Kolla också att Bluetooth och Plats är på i mobilen.</div>`;
+}
+window.addEventListener("hashchange",render);
+document.fonts&&document.fonts.load("800 30px Archivo").then(render,render);
+render();
+}
+</script>
+</body>
+</html>
