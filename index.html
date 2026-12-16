@@ -9,6 +9,7 @@
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f6f6f4,#111214);--card:light-dark(#fff,#1b1c1f);--ink:light-dark(#1d1f23,#f1efe9);--mute:light-dark(#6b6d72,#a4a39d);--line:light-dark(#e4e3de,#2c2d31);--gold:#d4b061;--org:light-dark(#b38b2e,#d4b061);--red:light-dark(#c8231b,#ff7a6b);--ok:light-dark(#1f7a3a,#5fd18a)}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif}
 header{background:light-dark(#fff,#24262a);border-bottom:1px solid var(--line)}
 .wrap{max-width:640px;margin:0 auto;padding:0 16px}
@@ -68,10 +69,12 @@ const $=s=>document.querySelector(s);
 const ls={get(k,d){try{return localStorage.getItem(k)??d}catch{return d}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
 let job={labels:[],size:SIZES[0],back:""};
 let dev=null,ch=null,busy=false;
+const hasBT=!!(navigator.bluetooth&&navigator.bluetooth.requestDevice);
 
 function decode(h){try{const b=atob(h.replace(/-/g,"+").replace(/_/g,"/"));const u=Uint8Array.from(b,c=>c.charCodeAt(0));return JSON.parse(new TextDecoder().decode(u))}catch{return null}}
+const raw=()=>new URLSearchParams(location.search).get("d")||location.hash.slice(1);
 function readJob(){
-  const d=decode(location.hash.slice(1));
+  const d=decode(raw());
   if(!d||!Array.isArray(d.L)){job.labels=[];return}
   job.labels=d.L.slice(0,60).map(x=>({n:String(x.n||""),t:String(x.t||""),l:String(x.l||""),q:/^https:\/\//.test(x.q)?String(x.q):""}));
   job.size=SIZES.find(s=>s.id===d.s)||SIZES.find(s=>s.id===ls.get("size",""))||SIZES[0];
@@ -142,12 +145,12 @@ function render(){
   $("#title").innerHTML=job.labels.length===1?`Skriv ut <em>${job.labels[0].n.replace(/[&<>"']/g,"")}</em>`:`Skriv ut <em>${job.labels.length}</em> etiketter`;
   $("#sub").textContent="Starta skrivaren (grön lampa) och tryck på knappen.";
   for(const lab of job.labels){const c=draw(lab,job.size);canvases.push(c);const row=document.createElement("div");row.className="lab";const s=document.createElement("span");s.textContent="Redo";row.append(c,s);L.append(row)}
-  $("#go").disabled=!("bluetooth" in navigator);
+  $("#go").disabled=!hasBT;
   $("#go").textContent=job.labels.length===1?"Skriv ut":"Skriv ut alla "+job.labels.length;
   if(job.back){$("#back").href=job.back;$("#back").hidden=false}
 }
 $("#dens").oninput=()=>{ls.set("dens",$("#dens").value);$("#dv").textContent=$("#dens").value};
-$("#size").onchange=()=>{ls.set("size",$("#size").value);const d=decode(location.hash.slice(1))||{};job.size=SIZES.find(s=>s.id===$("#size").value);const L=$("#labs");L.innerHTML="";canvases.length=0;for(const lab of job.labels){const c=draw(lab,job.size);canvases.push(c);const row=document.createElement("div");row.className="lab";const s=document.createElement("span");s.textContent="Redo";row.append(c,s);L.append(row)}};
+$("#size").onchange=()=>{ls.set("size",$("#size").value);job.size=SIZES.find(s=>s.id===$("#size").value);const L=$("#labs");L.innerHTML="";canvases.length=0;for(const lab of job.labels){const c=draw(lab,job.size);canvases.push(c);const row=document.createElement("div");row.className="lab";const s=document.createElement("span");s.textContent="Redo";row.append(c,s);L.append(row)}};
 $("#go").onclick=async()=>{
   if(busy)return;busy=true;$("#go").disabled=true;
   const rows=[...document.querySelectorAll(".lab")];
@@ -167,10 +170,16 @@ $("#go").onclick=async()=>{
     dev&&!dev.gatt.connected&&(ch=null);
   }finally{busy=false;$("#go").disabled=false}
 };
-if(!("bluetooth" in navigator)){
-  $("#warn").innerHTML=`<div class="warn"><b>Bluetooth fungerar inte i den här webbläsaren.</b><br>Öppna sidan i <b>Chrome</b> på Android. Tryck på ⋮ och välj <b>Öppna i Chrome</b>, eller kopiera adressen till Chrome. Kolla också att Bluetooth och Plats är på i mobilen.</div>`;
+function showWarn(){
+  if(hasBT){$("#warn").innerHTML="";return}
+  const android=/Android/i.test(navigator.userAgent),d=raw();
+  const intent="intent://freddan24.github.io/prylkoll-print/"+(d?"?d="+encodeURIComponent(d):"")+"#Intent;scheme=https;package=com.android.chrome;end";
+  const sam=/SamsungBrowser/i.test(navigator.userAgent);
+  $("#warn").innerHTML=`<div class="warn"><b>${sam?"Samsung Internet kan inte skriva ut via Bluetooth.":"Den här webbläsaren kan inte skriva ut via Bluetooth."}</b><br>Utskriften fungerar bara i <b>Chrome</b>.${android?"":" Öppna adressen i Chrome på Android."}</div>${android?`<a class="btn go" style="margin-bottom:10px" href="${intent}">Öppna i Chrome</a>`:""}`;
+  $("#go").hidden=true;
 }
-window.addEventListener("hashchange",render);
+window.addEventListener("hashchange",()=>{render();showWarn()});
+try{showWarn()}catch(e){}
 document.fonts&&document.fonts.load("800 30px Archivo").then(render,render);
 render();
 }
