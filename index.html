@@ -172,6 +172,7 @@ $("#go").onclick=async()=>{
       if(i<canvases.length-1)await sleep(1500);
     }
     bar(1);st(canvases.length===1?"Klart! Sätt etiketten på lådan.":"Klart! Alla etiketter är utskrivna.","ok");
+    setTimeout(()=>{try{window.close()}catch{}setTimeout(()=>{if(job.back)location.href=job.back},400)},1800);
   }catch(e){
     const m=String(e&&e.message||e),n=e&&e.name||"";
     if(m==="BT_OFF")st("Bluetooth är avstängt i mobilen. Slå på det och försök igen.","err");
