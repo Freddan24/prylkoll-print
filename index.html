@@ -47,7 +47,8 @@ select{border-radius:12px;border:1px solid var(--line);background:var(--card);co
   <p id="sub">Starta skrivaren och tryck på knappen.</p>
   <div id="warn"></div>
   <button class="go" id="go" disabled>Skriv ut</button>
-  <div id="st"></div><div class="bar" id="barw" hidden><i id="bar"></i></div>
+  <div id="st"></div>
+  <button class="sec" id="all" hidden>Sök alla Bluetooth-enheter</button><div class="bar" id="barw" hidden><i id="bar"></i></div>
   <div class="labs" id="labs"></div>
   <a class="btn sec" id="back" href="#" hidden>← Tillbaka till Prylkoll</a>
   <details>
@@ -112,10 +113,12 @@ function raster(c){
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let withResp=false;
 async function send(u8){if(!withResp&&ch.properties.writeWithoutResponse){try{await ch.writeValueWithoutResponse(u8);return}catch{withResp=true}}await ch.writeValue(u8)}
+let allDev=false;
 async function connect(){
   if(dev&&dev.gatt.connected&&ch)return;
   if(!dev){
-    dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:"D30"},{namePrefix:"D3"},{namePrefix:"Phomemo"},{namePrefix:"D"}],optionalServices:[0xff00]});
+    if(navigator.bluetooth.getAvailability&&!(await navigator.bluetooth.getAvailability()))throw new Error("BT_OFF");
+    dev=await navigator.bluetooth.requestDevice(allDev?{acceptAllDevices:true,optionalServices:[0xff00,0xffe0,0xae30]}:{filters:[{namePrefix:"D30"},{namePrefix:"D3"},{namePrefix:"Phomemo"},{namePrefix:"D"},{namePrefix:"Q"}],optionalServices:[0xff00]});
     dev.addEventListener("gattserverdisconnected",()=>{ch=null;$("#dev").textContent="Frånkopplad"});
   }
   st("Ansluter till "+(dev.name||"skrivaren")+"…");
@@ -165,8 +168,12 @@ $("#go").onclick=async()=>{
     }
     bar(1);st(canvases.length===1?"Klart! Sätt etiketten på lådan.":"Klart! Alla etiketter är utskrivna.","ok");
   }catch(e){
-    const m=String(e&&e.message||e);
-    st(/cancel|chosen|User/i.test(m)?"Ingen skrivare vald. Tryck igen och välj D30 i listan.":"Kunde inte skriva ut: "+m+". Kolla att skrivaren är på och nära, och försök igen.","err");
+    const m=String(e&&e.message||e),n=e&&e.name||"";
+    if(m==="BT_OFF")st("Bluetooth är avstängt i mobilen. Slå på det och försök igen.","err");
+    else if(n==="NotFoundError")st("Ingen skrivare valdes ("+m+"). Syntes inte D30 i listan? Tryck på Sök alla enheter nedan.","err");
+    else if(n==="SecurityError"||n==="NotAllowedError")st("Chrome får inte använda Bluetooth ("+m+"). Ge Chrome behörighet till Enheter i närheten och Plats.","err");
+    else st("Kunde inte skriva ut: "+n+" "+m,"err");
+    $("#all").hidden=false;dev=null;ch=null;
     dev&&!dev.gatt.connected&&(ch=null);
   }finally{busy=false;$("#go").disabled=false}
 };
@@ -178,6 +185,7 @@ function showWarn(){
   $("#warn").innerHTML=`<div class="warn"><b>${sam?"Samsung Internet kan inte skriva ut via Bluetooth.":"Den här webbläsaren kan inte skriva ut via Bluetooth."}</b><br>Utskriften fungerar bara i <b>Chrome</b>.${android?"":" Öppna adressen i Chrome på Android."}</div>${android?`<a class="btn go" style="margin-bottom:10px" href="${intent}">Öppna i Chrome</a>`:""}`;
   $("#go").hidden=true;
 }
+$("#all").onclick=()=>{allDev=true;dev=null;$("#go").click()};
 window.addEventListener("hashchange",()=>{render();showWarn()});
 try{showWarn()}catch(e){}
 document.fonts&&document.fonts.load("800 30px Archivo").then(render,render);
