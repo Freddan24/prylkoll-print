@@ -116,13 +116,18 @@ async function send(u8){if(!withResp&&ch.properties.writeWithoutResponse){try{aw
 let allDev=false;
 async function connect(){
   if(dev&&dev.gatt.connected&&ch)return;
+  if(!dev&&!allDev&&navigator.bluetooth.getDevices){
+    try{const known=(await navigator.bluetooth.getDevices()).filter(d=>/^(D30|D3|Q30|Phomemo)/i.test(d.name||"")||d.id===ls.get("devId",""));
+      for(const d of known){try{st("Ansluter till "+(d.name||"D30")+"…");const g=await Promise.race([d.gatt.connect(),sleep(6000).then(()=>{throw new Error("timeout")})]);const sv=await g.getPrimaryService(0xff00);ch=await sv.getCharacteristic(0xff02);dev=d;dev.addEventListener("gattserverdisconnected",()=>{ch=null;$("#dev").textContent="Frånkopplad"});$("#dev").textContent="Ansluten: "+(d.name||"D30");return}catch{}}
+    }catch{}
+  }
   if(!dev){
     if(navigator.bluetooth.getAvailability&&!(await navigator.bluetooth.getAvailability()))throw new Error("BT_OFF");
     dev=await navigator.bluetooth.requestDevice(allDev?{acceptAllDevices:true,optionalServices:[0xff00,0xffe0,0xae30]}:{filters:[{namePrefix:"D30"},{namePrefix:"D3"},{namePrefix:"Phomemo"},{namePrefix:"D"},{namePrefix:"Q"}],optionalServices:[0xff00]});
     dev.addEventListener("gattserverdisconnected",()=>{ch=null;$("#dev").textContent="Frånkopplad"});
   }
   st("Ansluter till "+(dev.name||"skrivaren")+"…");
-  let last;for(let i=0;i<3;i++){try{const g=await dev.gatt.connect();const sv=await g.getPrimaryService(0xff00);ch=await sv.getCharacteristic(0xff02);$("#dev").textContent="Ansluten: "+(dev.name||"D30");return}catch(e){last=e;await sleep(600)}}
+  let last;for(let i=0;i<3;i++){try{const g=await dev.gatt.connect();const sv=await g.getPrimaryService(0xff00);ch=await sv.getCharacteristic(0xff02);ls.set("devId",dev.id);$("#dev").textContent="Ansluten: "+(dev.name||"D30");return}catch(e){last=e;await sleep(600)}}
   throw last;
 }
 async function printOne(c,density){
