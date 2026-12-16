@@ -90,8 +90,8 @@ function draw(lab,size){
   const tw=W-tx-m;x.textBaseline="alphabetic";
   let fs=Math.round(H*.40);const F=(w,s)=>x.font=`${w} ${s}px Archivo,sans-serif`;F(800,fs);while(x.measureText(lab.n).width>tw&&fs>8){fs--;F(800,fs)}
   let y=m+fs*.8;x.fillText(lab.n,tx,y);
-  const lf=Math.max(9,Math.round(H*(lab.l?.21:.24)));F(600,lf);
-  for(const l of wrap2(x,lab.t,tw,lab.l?1:2)){y+=lf*1.05;x.fillText(l,tx,y)}
+  const lf=Math.max(9,Math.round(H*(lab.l?.21:.24)));let nf=lf;F(600,nf);while(lab.l&&x.measureText(lab.t).width>tw&&nf>Math.max(11,H*.15)){nf--;F(600,nf)}
+  for(const l of wrap2(x,lab.t,tw,lab.l?1:2)){y+=nf*1.05;x.fillText(l,tx,y)}
   if(lab.l){let t=lab.l,pf=lf;F(800,pf);while(x.measureText(t).width+pf*.6>tw&&pf>13){pf--;F(800,pf)}t=x.measureText(t).width+pf*.6>tw?fit(x,t,tw-pf*.6-x.measureText("…").width)+"…":t;const lw=x.measureText(t).width+pf*.6,ly=H-m-pf*1.15;x.fillRect(tx,ly,lw,pf*1.15);x.fillStyle="#fff";x.fillText(t,tx+pf*.3,ly+pf*.9);x.fillStyle="#000"}
   // threshold to pure black/white
   const d=x.getImageData(0,0,W,H),p=d.data;for(let i=0;i<p.length;i+=4){const v=(p[i]+p[i+1]+p[i+2])/3<140?0:255;p[i]=p[i+1]=p[i+2]=v;p[i+3]=255}x.putImageData(d,0,0);
